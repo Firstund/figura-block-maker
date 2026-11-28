@@ -7,6 +7,43 @@ export interface TexInfo {
   flipY: boolean
   /** three.js Texture.matrix (column-major 3x3) — UV 변환 */
   matrix: number[]
+  /** 줄인 텍스처들 (1/2, 1/4 …) — 처음 쓸 때 만듦 */
+  mips?: { w: number; h: number; data: Uint8ClampedArray }[]
+}
+
+/** 2×2 평균으로 줄인 텍스처 (알파 가중) */
+export function buildMips(t: TexInfo): NonNullable<TexInfo['mips']> {
+  if (t.mips) return t.mips
+  const out: NonNullable<TexInfo['mips']> = [{ w: t.w, h: t.h, data: t.data }]
+  let cur = out[0]
+  while (cur.w > 1 && cur.h > 1 && out.length < 12) {
+    const w = Math.max(1, cur.w >> 1), h = Math.max(1, cur.h >> 1)
+    const d = new Uint8ClampedArray(w * h * 4)
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        let r = 0, g = 0, b = 0, a = 0
+        for (let k = 0; k < 4; k++) {
+          const sx = Math.min(cur.w - 1, x * 2 + (k & 1)), sy = Math.min(cur.h - 1, y * 2 + (k >> 1))
+          const i = (sy * cur.w + sx) * 4
+          const al = cur.data[i + 3]
+          r += cur.data[i] * al
+          g += cur.data[i + 1] * al
+          b += cur.data[i + 2] * al
+          a += al
+        }
+        const o = (y * w + x) * 4
+        if (a > 0) {
+          d[o] = r / a
+          d[o + 1] = g / a
+          d[o + 2] = b / a
+        }
+        d[o + 3] = a / 4
+      }
+    cur = { w, h, data: d }
+    out.push(cur)
+  }
+  t.mips = out
+  return out
 }
 
 export interface MatInfo {
@@ -164,23 +201,31 @@ export function guessUpAxis(src: MeshSource): UpAxis {
   return 'y'
 }
 
-/** 텍스처 샘플 (nearest), sRGB 0..1 RGBA */
-export function sampleTex(t: TexInfo, u: number, v: number, out: number[]): void {
+/** 텍스처 샘플 (nearest), sRGB 0..1 RGBA. level>0 이면 줄인 텍스처(넓은 영역 평균)에서 */
+export function sampleTex(t: TexInfo, u: number, v: number, out: number[], level = 0): void {
+  let tw = t.w, th = t.h, td = t.data
+  if (level > 0) {
+    const mips = buildMips(t)
+    const m = mips[Math.min(mips.length - 1, level)]
+    tw = m.w
+    th = m.h
+    td = m.data
+  }
   const m = t.matrix
   const uu = m[0] * u + m[3] * v + m[6]
   const vv = m[1] * u + m[4] * v + m[7]
   let fu = uu - Math.floor(uu)
   let fv = vv - Math.floor(vv)
   if (t.flipY) fv = 1 - fv
-  let px = Math.floor(fu * t.w)
-  let py = Math.floor(fv * t.h)
-  if (px >= t.w) px = t.w - 1
-  if (py >= t.h) py = t.h - 1
+  let px = Math.floor(fu * tw)
+  let py = Math.floor(fv * th)
+  if (px >= tw) px = tw - 1
+  if (py >= th) py = th - 1
   if (px < 0) px = 0
   if (py < 0) py = 0
-  const i = (py * t.w + px) * 4
-  out[0] = t.data[i] / 255
-  out[1] = t.data[i + 1] / 255
-  out[2] = t.data[i + 2] / 255
-  out[3] = t.data[i + 3] / 255
+  const i = (py * tw + px) * 4
+  out[0] = td[i] / 255
+  out[1] = td[i + 1] / 255
+  out[2] = td[i + 2] / 255
+  out[3] = td[i + 3] / 255
 }

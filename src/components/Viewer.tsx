@@ -8,6 +8,7 @@ export const Viewer = forwardRef<View3D | null, { onReady?: (v: View3D) => void 
   useEffect(() => {
     const v = new View3D(host.current!)
     view.current = v
+    ;(window as unknown as { __fbmView?: View3D }).__fbmView = v
     onReady?.(v)
     return () => {
       v.dispose()

@@ -93,3 +93,5 @@ p.ok { color: #7ee2a0; }
 .biglink { color: #5ac8fa; font-weight: 700; }
 .busy.fixed { position: fixed; top: 70px; }
 @media (max-width: 960px) { .guide { grid-template-columns: 1fr; } .slots { grid-template-columns: repeat(2, 1fr); } }
+.posebox { margin-top: 10px; padding: 10px; border: 1px solid #39425c; border-radius: 10px; background: #161a25; display: flex; flex-direction: column; gap: 6px; }
+.posebox .warn, .posebox .ok { font-size: 14px; }

@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Viewer } from './components/Viewer'
 import { TripoGuide } from './components/TripoGuide'
 import type { View3D, ViewMode } from './components/view3d'
-import { loadFiles, loadUrl, type LoadedModel } from './lib/loader'
+import { extract, loadFiles, loadUrl, type LoadedModel } from './lib/loader'
+import { boundsOf, detectPose, lowerArms, mcMapY, remapMinecraft, splitHint, type PoseInfo } from './lib/pose'
+import { hasSkeleton, poseArmsDown, resetArmBones } from './lib/skelpose'
 import { guessUpAxis, normalizeMesh, type UpAxis } from './lib/mesh'
 import { autoFit, finish, FIGURA_LIMITS, makeSolid, type Converted } from './lib/pipeline'
 import { autoSplit, PART_COLORS, PART_KO, PARTS, type SplitParams } from './lib/split'
@@ -11,7 +13,7 @@ import { buildBBModel } from './lib/bbmodel'
 import { buildZip, type AvatarOptions } from './lib/figura'
 
 const RES_OPTIONS = [16, 24, 32, 48, 64]
-const COLOR_OPTIONS = [0, 8, 16, 32, 64]
+const COLOR_OPTIONS = [0, 8, 12, 16, 24, 32]
 
 function download(name: string, data: Uint8Array | string, type: string) {
   const blob = new Blob([data as BlobPart], { type })
@@ -40,7 +42,14 @@ export default function App() {
   const [height, setHeight] = useState(32)
   const [res, setRes] = useState(32)
   const [simp, setSimp] = useState(0)
-  const [colors, setColors] = useState(32)
+  const [colors, setColors] = useState(16)
+  const [despeckle, setDespeckle] = useState(2)
+  const [dropSmall, setDropSmall] = useState(true)
+  const [thin, setThin] = useState(false)
+  const [armFix, setArmFix] = useState(false)
+  const [armAngle, setArmAngle] = useState(84)
+  const [armGap, setArmGap] = useState(0.5)
+  const [mcRatio, setMcRatio] = useState(false)
   const [limit, setLimit] = useState<number>(2048)
   const [grid, setGrid] = useState<Grid | null>(null)
   const [split, setSplit] = useState<SplitParams | null>(null)
@@ -55,7 +64,60 @@ export default function App() {
     history.replaceState(null, '', tab === 'convert' ? '#convert' : '#tripo')
   }, [tab])
 
-  const norm = useMemo(() => (loaded ? normalizeMesh(loaded.source, { up, yaw, height }) : null), [loaded, up, yaw, height])
+  // 원래 자세 그대로의 정규화 + 팔 자세 알아내기
+  const base = useMemo(() => (loaded ? normalizeMesh(loaded.source, { up, yaw, height }) : null), [loaded, up, yaw, height])
+  const pose0: PoseInfo | null = useMemo(() => (base ? detectPose(base.mesh, base.bounds, height) : null), [base, height])
+  const skinned = useMemo(() => (loaded ? hasSkeleton(loaded.root) : false), [loaded])
+  useEffect(() => {
+    ;(window as unknown as { __fbmPose?: unknown }).__fbmPose = pose0
+  }, [pose0])
+  // 새 모델이면 T/A포즈일 때 팔 내리기 자동 ON
+  const poseKey = useRef<LoadedModel | null>(null)
+  useEffect(() => {
+    if (!pose0 || !loaded || poseKey.current === loaded) return
+    poseKey.current = loaded
+    setArmFix(pose0.kind === 'T' || pose0.kind === 'A')
+  }, [pose0, loaded])
+
+  // 팔 내리기 (뼈대 있으면 뼈 돌리기, 없으면 꼭짓점 돌리기) + 마크 비율
+  const norm = useMemo(() => {
+    if (!loaded || !base || !pose0) return null
+    let src = base
+    let how: 'none' | 'skeleton' | 'mesh' = 'none'
+    if (skinned) {
+      resetArmBones(loaded.root)
+      const sc = Math.hypot(base.matrix[0], base.matrix[1], base.matrix[2]) || 1
+      const r = pose0.arms.length ? pose0.arms.reduce((a, b) => a + b.radius, 0) / pose0.arms.length : 1
+      if (armFix && poseArmsDown(loaded.root, up, armAngle, (r * 1.3 + armGap) / sc) > 0) {
+        src = normalizeMesh(extract(loaded.root), { up, yaw, height })
+        how = 'skeleton'
+      }
+    }
+    let mesh = src.mesh
+    if (armFix && pose0.arms.length) {
+      // 뼈로 못 내렸거나(뼈대 없음) 덜 내려갔으면 꼭짓점으로
+      const p = how === 'skeleton' ? detectPose(src.mesh, src.bounds, height) : pose0
+      if (p.kind === 'T' || p.kind === 'A') {
+        mesh = lowerArms(src.mesh, p, { target: armAngle, gap: armGap })
+        how = how === 'skeleton' ? 'skeleton' : 'mesh'
+      }
+    }
+    let hint = armFix ? splitHint(pose0, armAngle) : {}
+    // 뼈로 내린 팔은 어깨 관절 위치가 달라서 어깨 폭은 새로 찾기 (팔과 몸통 사이 틈으로)
+    if (how === 'skeleton') {
+      const { shoulderX: _drop, ...rest } = hint
+      void _drop
+      hint = rest
+    }
+    if (mcRatio) {
+      mesh = remapMinecraft(mesh, pose0.split, height, { half: pose0.headHalf, z: pose0.headZ })
+      const f = mcMapY(pose0.split, height)
+      const r2 = (v: number) => Math.round(v * 100) / 100
+      hint = { ...hint, neckY: r2((height * 24) / 32), crotchY: r2((height * 12) / 32) }
+      if (hint.armBottomY !== undefined) hint.armBottomY = r2(f(hint.armBottomY))
+    }
+    return { mesh, bounds: boundsOf(mesh), matrix: src.matrix, how, hint }
+  }, [loaded, base, pose0, skinned, armFix, armAngle, armGap, mcRatio, up, yaw, height])
 
   // 복셀화 (무거움 → 다음 틱에)
   useEffect(() => {
@@ -66,7 +128,7 @@ export default function App() {
     setBusy('블록으로 바꾸는 중…')
     const id = setTimeout(() => {
       try {
-        const g = makeSolid(norm.mesh, norm.bounds, { res, height, simplify: simp, colors })
+        const g = makeSolid(norm.mesh, norm.bounds, { res, height, simplify: simp, colors, despeckle, dropFrac: dropSmall ? 0.03 : 0, thin: thin ? res : 0 })
         setGrid(g)
         setError('')
       } catch (e) {
@@ -75,18 +137,17 @@ export default function App() {
       setBusy('')
     }, 30)
     return () => clearTimeout(id)
-    // colors 는 복셀화에 영향 없음
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [norm, res, simp])
+  }, [norm, res, simp, colors, despeckle, dropSmall, thin])
 
   // 처음/모델 바뀌면 자동 부위 나누기
   const splitKey = useRef('')
   useEffect(() => {
     if (!grid || !loaded) return
-    const key = `${loaded.name}|${up}|${yaw}|${height}`
+    const key = `${loaded.name}|${up}|${yaw}|${height}|${armFix}|${armAngle}|${armGap}|${mcRatio}`
     if (splitKey.current !== key || !split) {
       splitKey.current = key
-      setSplit(autoSplit(grid, height))
+      setSplit(autoSplit(grid, height, norm?.hint))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grid])
@@ -94,12 +155,12 @@ export default function App() {
   const conv: Converted | null = useMemo(() => {
     if (!grid || !split) return null
     try {
-      return finish(grid, split, colors)
+      return finish(grid, split)
     } catch (e) {
       setError(String((e as Error).message ?? e))
       return null
     }
-  }, [grid, split, colors])
+  }, [grid, split])
 
   // 뷰어 동기화
   useEffect(() => {
@@ -159,7 +220,7 @@ export default function App() {
     if (!norm) return
     setBusy('목표에 맞추는 중…')
     setTimeout(() => {
-      const r = autoFit(norm.mesh, norm.bounds, { res: 64, height, simplify: 0, colors }, limit)
+      const r = autoFit(norm.mesh, norm.bounds, { res: 64, height, simplify: 0, colors, despeckle, dropFrac: dropSmall ? 0.03 : 0, thin: thin ? 32 : 0 }, limit, norm.hint)
       setRes(r.opts.res)
       setSimp(r.opts.simplify)
       setBusy('')
@@ -268,6 +329,38 @@ export default function App() {
                 키: <b>{height}px</b> {height === 32 ? '(마크 플레이어와 같음)' : `(플레이어의 ${(height / 32).toFixed(2)}배)`}
                 <input type="range" min={20} max={48} step={1} value={height} onChange={(e) => setHeight(+e.target.value)} />
               </label>
+              {pose0 && (
+                <div className="posebox" data-testid="pose">
+                  <div className={pose0.kind === 'T' ? 'warn' : 'ok'} data-testid="pose-text">
+                    🧍 {pose0.text}
+                  </div>
+                  <label className="check">
+                    <input type="checkbox" checked={armFix} onChange={(e) => setArmFix(e.target.checked)} data-testid="armfix" /> 🙆 팔 내리기 (마크처럼 몸 옆에 붙이기)
+                  </label>
+                  {armFix && (
+                    <>
+                      <label className="slider">
+                        팔 각도: <b>{armAngle}°</b> {armAngle >= 88 ? '(완전 차렷)' : '(살짝 벌림)'}
+                        <input type="range" min={60} max={90} step={1} value={armAngle} onChange={(e) => setArmAngle(+e.target.value)} data-testid="armangle" />
+                      </label>
+                      <label className="slider">
+                        몸통과 간격: <b>{armGap.toFixed(1)}px</b>
+                        <input type="range" min={0} max={2} step={0.25} value={armGap} onChange={(e) => setArmGap(+e.target.value)} />
+                      </label>
+                      <p className="hint">
+                        {norm?.how === 'skeleton'
+                          ? '뼈대(리깅)가 있어서 윗팔 뼈를 돌려 내렸어요.'
+                          : norm?.how === 'mesh'
+                            ? '뼈대가 없어서 어깨 바깥 부분을 어깨 중심으로 돌려 내렸어요. (원본 화면은 원래 자세 그대로)'
+                            : '팔이 이미 내려가 있어서 그대로 뒀어요.'}
+                      </p>
+                    </>
+                  )}
+                  <label className="check">
+                    <input type="checkbox" checked={mcRatio} onChange={(e) => setMcRatio(e.target.checked)} data-testid="mcratio" /> 📐 마크 비율 (다리 12 · 몸통 12 · 머리 8칸 높이로)
+                  </label>
+                </div>
+              )}
             </section>
           )}
 
@@ -290,7 +383,7 @@ export default function App() {
                 <input type="range" min={0} max={3} value={simp} onChange={(e) => setSimp(+e.target.value)} />
               </label>
               <label>
-                색 개수 (도트 느낌)
+                색 개수 (팔레트 — 적을수록 깔끔한 스킨 느낌)
                 <div className="seg">
                   {COLOR_OPTIONS.map((c) => (
                     <button key={c} className={c === colors ? 'on' : ''} onClick={() => setColors(c)}>
@@ -298,6 +391,17 @@ export default function App() {
                     </button>
                   ))}
                 </div>
+              </label>
+              <label className="slider">
+                얼룩 없애기: <b>{['안 함', '약하게', '보통', '강하게'][despeckle]}</b>
+                <input type="range" min={0} max={3} value={despeckle} onChange={(e) => setDespeckle(+e.target.value)} data-testid="despeckle" />
+              </label>
+              <p className="hint">자글자글한 점을 주변 색으로 정리해요. 눈·입처럼 확 튀는 색은 남겨요.</p>
+              <label className="check">
+                <input type="checkbox" checked={dropSmall} onChange={(e) => setDropSmall(e.target.checked)} data-testid="dropsmall" /> 떨어져 있는 작은 조각 없애기
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={thin} onChange={(e) => setThin(e.target.checked)} data-testid="thin" /> 얇은 끈·줄 깎기 (허리 끈, 체인 등 1칸 두께 장식)
               </label>
               <div className="row wrap">
                 <label>
@@ -356,7 +460,7 @@ export default function App() {
                 좌우 중심: <b>{split.centerX.toFixed(2)}</b>
                 <input type="range" min={-6} max={6} step={0.25} value={split.centerX} onChange={(e) => setSp('centerX', +e.target.value)} />
               </label>
-              <button onClick={() => grid && setSplit(autoSplit(grid, height))}>↺ 자동으로 다시</button>
+              <button onClick={() => grid && setSplit(autoSplit(grid, height, norm?.hint))}>↺ 자동으로 다시</button>
               {conv && (
                 <table className="parts">
                   <tbody>
@@ -439,6 +543,7 @@ export default function App() {
               나누는 선
             </button>
             <button onClick={() => view?.frontView()}>🎯 정면</button>
+            <button onClick={() => view?.sideView()}>👉 옆</button>
           </div>
           <Viewer onReady={setView} />
           {!loaded && <div className="empty">GLB 파일을 여기로 끌어다 놓으세요</div>}

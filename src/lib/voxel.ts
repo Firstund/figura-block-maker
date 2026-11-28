@@ -52,11 +52,14 @@ export function voxelize(mesh: MeshSource, bounds: Bounds, res: number, height: 
   const N = nx * ny * nz
   const sum = new Float32Array(N * 4) // r g b count
   const dsum = new Float32Array(N * 6 * 4)
+  // 방향별로 가장 바깥(보이는) 쪽 샘플만 모으기: 그 방향 깊이의 최댓값
+  const dfront = new Float32Array(N * 6).fill(-Infinity)
+  const tol = s * 0.3
   const p = mesh.positions
   const uv = mesh.uvs
   const vc = mesh.colors
   const tmp = [0, 0, 0, 1]
-  const step = s * 0.45
+  const step = s * 0.3
 
   const add = (x: number, y: number, z: number, r: number, g: number, b: number, d: number) => {
     let i = Math.floor((x - x0) / s)
@@ -73,11 +76,25 @@ export function voxelize(mesh: MeshSource, bounds: Bounds, res: number, height: 
     sum[id * 4 + 1] += g
     sum[id * 4 + 2] += b
     sum[id * 4 + 3] += 1
-    const di = (id * 6 + d) * 4
-    dsum[di] += r
-    dsum[di + 1] += g
-    dsum[di + 2] += b
-    dsum[di + 3] += 1
+    // 이 방향으로 얼마나 바깥인지
+    const depth = d === 0 ? -z : d === 1 ? z : d === 2 ? -x : d === 3 ? x : d === 4 ? y : -y
+    const fi = id * 6 + d
+    const di = fi * 4
+    const front = dfront[fi]
+    if (depth > front + tol) {
+      // 더 바깥 표면 → 앞의 것(가려진 안쪽 면) 버리기
+      dsum[di] = r
+      dsum[di + 1] = g
+      dsum[di + 2] = b
+      dsum[di + 3] = 1
+      dfront[fi] = depth
+    } else if (depth >= front - tol) {
+      dsum[di] += r
+      dsum[di + 1] += g
+      dsum[di + 2] += b
+      dsum[di + 3] += 1
+      if (depth > front) dfront[fi] = depth
+    }
   }
 
   for (let t = 0; t < mesh.triCount; t++) {
@@ -104,6 +121,20 @@ export function voxelize(mesh: MeshSource, bounds: Bounds, res: number, height: 
     const e3 = Math.hypot(cx - bx, cy - by, cz - bz)
     const n = Math.max(1, Math.min(400, Math.ceil(Math.max(e1, e2, e3) / step)))
     const m = mesh.materials[mesh.mat[t]] ?? mesh.materials[0]
+    // 샘플 하나가 덮는 텍스처 영역에 맞는 축소 단계 (자글자글한 색 방지)
+    let level = 0
+    if (m.tex && uv) {
+      const u6 = t * 6
+      const du1 = (uv[u6 + 2] - uv[u6]) * m.tex.w, dv1 = (uv[u6 + 3] - uv[u6 + 1]) * m.tex.h
+      const du2 = (uv[u6 + 4] - uv[u6]) * m.tex.w, dv2 = (uv[u6 + 5] - uv[u6 + 1]) * m.tex.h
+      const texArea = Math.abs(du1 * dv2 - du2 * dv1)
+      const worldArea = nl
+      if (worldArea > 1e-12 && texArea > 0) {
+        const texelsPerUnit = Math.sqrt(texArea / worldArea)
+        const span = Math.min(s * 0.5, Math.max(e1, e2, e3) / n) * texelsPerUnit
+        level = Math.max(0, Math.min(10, Math.floor(Math.log2(Math.max(1, span)))))
+      }
+    }
     const sampleAt = (wa: number, wb: number, wc: number) => {
       let r = m.color[0], g = m.color[1], b = m.color[2]
       const c9 = t * 9
@@ -114,7 +145,7 @@ export function voxelize(mesh: MeshSource, bounds: Bounds, res: number, height: 
         const u6 = t * 6
         const u = uv[u6] * wa + uv[u6 + 2] * wb + uv[u6 + 4] * wc
         const v = uv[u6 + 1] * wa + uv[u6 + 3] * wb + uv[u6 + 5] * wc
-        sampleTex(m.tex, u, v, tmp)
+        sampleTex(m.tex, u, v, tmp, level)
         if (tmp[3] < m.alphaCut) return
         r *= tmp[0]
         g *= tmp[1]

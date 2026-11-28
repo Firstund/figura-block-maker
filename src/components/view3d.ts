@@ -31,6 +31,8 @@ export class View3D {
   partGroups = new Map<string, THREE.Group>()
   mode: ViewMode = 'source'
   walking = false
+  /** 테스트/스크린샷용: 걷기 자세 고정 (라디안 위상) */
+  walkPhase: number | null = null
   showSplit = true
   private raf = 0
   private t0 = performance.now()
@@ -99,6 +101,13 @@ export class View3D {
         const mesh = c as THREE.Mesh
         if (mesh.userData.tex && mesh.userData.partMat) mesh.material = m === 'parts' ? mesh.userData.partMat : mesh.userData.tex
       }
+  }
+
+  /** 옆에서 보기 (걷기 팔 흔들림 확인) */
+  sideView() {
+    this.camera.position.set(-75, 20, -14)
+    this.controls.target.set(0, 15, 0)
+    this.controls.update()
   }
 
   frontView() {
@@ -197,7 +206,7 @@ export class View3D {
 
   private tick() {
     const t = (performance.now() - this.t0) / 1000
-    const sw = this.walking ? Math.sin(t * 6) * 0.7 : 0
+    const sw = this.walking ? Math.sin(this.walkPhase ?? t * 6) * 0.7 : 0
     const set = (n: string, x: number) => {
       const g = this.partGroups.get(n)
       if (g) g.rotation.x = x

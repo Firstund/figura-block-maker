@@ -59,7 +59,7 @@ export function classify(g: Grid, p: SplitParams): Uint8Array {
 }
 
 /** 자동으로 나누는 선 찾기 */
-export function autoSplit(g: Grid, height: number): SplitParams {
+export function autoSplit(g: Grid, height: number, hint: Partial<SplitParams> = {}): SplitParams {
   const { nx, ny, nz, s } = g
   // 층별 x 점유
   const occ: Uint8Array[] = []
@@ -176,10 +176,10 @@ export function autoSplit(g: Grid, height: number): SplitParams {
   shoulderX = clamp(shoulderX, s, height * 0.4)
 
   return {
-    neckY: round2(neckY),
-    crotchY: round2(crotchY),
-    shoulderX: round2(shoulderX),
-    armBottomY: round2(crotchY * 0.45),
+    neckY: round2(hint.neckY ?? neckY),
+    crotchY: round2(hint.crotchY ?? crotchY),
+    shoulderX: round2(hint.shoulderX ?? shoulderX),
+    armBottomY: round2(hint.armBottomY ?? crotchY * 0.45),
     centerX: 0,
   }
 }

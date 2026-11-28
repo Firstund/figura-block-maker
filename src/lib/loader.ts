@@ -135,8 +135,27 @@ function readTexture(tex: THREE.Texture | null | undefined): TexInfo | null {
   return info
 }
 
-/** three.js 장면의 모든 메시 → 월드 좌표 삼각형 */
+/** root 를 잠깐 부모(미리보기 화면 등)에서 떼어 원래 좌표로 계산 */
+export function detached<T>(root: THREE.Object3D, fn: () => T): T {
+  const parent = root.parent
+  if (parent) parent.remove(root)
+  try {
+    root.updateMatrixWorld(true)
+    return fn()
+  } finally {
+    if (parent) {
+      parent.add(root)
+      root.updateMatrixWorld(true)
+    }
+  }
+}
+
+/** three.js 장면의 모든 메시 → 월드 좌표 삼각형 (root 기준) */
 export function extract(root: THREE.Object3D): MeshSource {
+  return detached(root, () => extractInner(root))
+}
+
+function extractInner(root: THREE.Object3D): MeshSource {
   root.updateMatrixWorld(true)
   const pos: number[] = []
   const uvs: number[] = []
