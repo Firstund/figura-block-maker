@@ -19,7 +19,7 @@ label { display: flex; flex-direction: column; gap: 5px; font-size: 14px; }
 label.check { flex-direction: row; align-items: center; gap: 8px; }
 label.slider input { width: 100%; }
 input[type=range] { accent-color: #5ac8fa; height: 22px; }
-input:not([type]), input[type=text], select { background: #12151e; color: #e8ecf5; border: 1px solid #39425c; border-radius: 8px; padding: 9px 10px; font-size: 15px; }
+input:not([type]), input[type=text], input[type=password], select { background: #12151e; color: #e8ecf5; border: 1px solid #39425c; border-radius: 8px; padding: 9px 10px; font-size: 15px; }
 button { background: #2a3248; color: #e8ecf5; border: 1px solid #3b4562; border-radius: 9px; padding: 8px 12px; font-size: 14px; cursor: pointer; }
 button:hover:not(:disabled) { background: #343e59; }
 button:disabled { opacity: .45; cursor: default; }
@@ -51,3 +51,45 @@ code { background: #12151e; padding: 1px 5px; border-radius: 4px; font-size: 13p
   .panel { width: 100%; min-width: 0; flex: 1; }
   .stage { flex: none; height: 55vh; }
 }
+.tabs { display: flex; gap: 6px; margin-left: auto; }
+.tabs button { font-size: 15px; font-weight: 600; padding: 9px 16px; }
+.guidewrap { flex: 1; overflow-y: auto; }
+.guide { max-width: 1180px; margin: 0 auto; padding: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+.guide > section:first-child { grid-column: 1 / -1; }
+.slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.slot { background: #151925; border: 1px solid #2c3449; border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.slothead { display: flex; flex-direction: column; gap: 2px; }
+.slothead small { color: #8792ad; font-size: 12px; }
+.slot .drop { height: 160px; border: 2px dashed #3b4562; background: #12151e; font-size: 16px; }
+.thumbs { display: flex; gap: 6px; }
+.thumbs img { flex: 1; min-width: 0; height: 150px; object-fit: contain; background: repeating-conic-gradient(#20263a 0 25%, #181d2c 0 50%) 50% / 16px 16px; border-radius: 6px; }
+.thumbs img.cleaned { outline: 2px solid #7ee2a0; }
+.checks { list-style: none; padding: 0; margin: 0; font-size: 12.5px; display: flex; flex-direction: column; gap: 3px; line-height: 1.4; }
+.checks .ok { color: #7ee2a0; } .checks .warn, p.warn { color: #ffcf6b; } .checks .bad { color: #ff8d8d; }
+p.ok { color: #7ee2a0; }
+.align { background: #151925; border-radius: 10px; padding: 10px; }
+.alignrow { position: relative; display: flex; gap: 10px; justify-content: center; }
+.alignrow figure { margin: 0; text-align: center; font-size: 12px; color: #9aa5c0; }
+.alignrow img { width: 200px; height: 200px; display: block; background: white; border-radius: 4px; }
+.alignrow .line { position: absolute; left: 0; right: 0; height: 0; border-top: 2px dashed #ff5a8a; pointer-events: none; }
+.alignrow .line.top { top: calc(200px * 0.069); }
+.alignrow .line.bottom { top: calc(200px * 0.931); }
+.review summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
+.review label { margin: 3px 0; }
+.aibox { background: #151925; border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+.chips button { padding: 6px 10px; font-size: 13px; border-radius: 99px; }
+.copybox { background: #12151e; border: 1px solid #2c3449; border-radius: 10px; padding: 8px 10px; }
+.copyhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+.copybox pre { white-space: pre-wrap; word-break: break-word; font-size: 12.5px; color: #cfe3ff; margin: 6px 0 0; font-family: ui-monospace, Consolas, monospace; }
+.steps { padding-left: 22px; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.steps li { background: #151925; border: 1px solid #2c3449; border-radius: 10px; padding: 10px; }
+.steps li.done { border-color: #3c8f5c; opacity: .8; }
+.stephead { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.stepbody { font-size: 14px; line-height: 1.6; margin-top: 6px; }
+.slotmap { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 13px; }
+.slotmap td { border-top: 1px solid #2c3449; padding: 5px 4px; vertical-align: top; }
+.slotmap td:first-child { color: #9aa5c0; white-space: nowrap; width: 110px; }
+.biglink { color: #5ac8fa; font-weight: 700; }
+.busy.fixed { position: fixed; top: 70px; }
+@media (max-width: 960px) { .guide { grid-template-columns: 1fr; } .slots { grid-template-columns: repeat(2, 1fr); } }

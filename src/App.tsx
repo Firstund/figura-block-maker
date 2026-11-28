@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Viewer } from './components/Viewer'
+import { TripoGuide } from './components/TripoGuide'
 import type { View3D, ViewMode } from './components/view3d'
 import { loadFiles, loadUrl, type LoadedModel } from './lib/loader'
 import { guessUpAxis, normalizeMesh, type UpAxis } from './lib/mesh'
@@ -49,6 +50,10 @@ export default function App() {
   const [opts, setOpts] = useState<AvatarOptions>({ name: '', authors: '', description: '', hideArmor: true, hideCape: true, breathing: true })
   const fileRef = useRef<HTMLInputElement>(null)
   const [drag, setDrag] = useState(false)
+  const [tab, setTab] = useState<'tripo' | 'convert'>(() => (location.hash === '#convert' ? 'convert' : 'tripo'))
+  useEffect(() => {
+    history.replaceState(null, '', tab === 'convert' ? '#convert' : '#tripo')
+  }, [tab])
 
   const norm = useMemo(() => (loaded ? normalizeMesh(loaded.source, { up, yaw, height }) : null), [loaded, up, yaw, height])
 
@@ -196,20 +201,35 @@ export default function App() {
       className={'app' + (drag ? ' drag' : '')}
       onDragOver={(e) => {
         e.preventDefault()
-        setDrag(true)
+        if (tab === 'convert') setDrag(true)
       }}
       onDragLeave={() => setDrag(false)}
       onDrop={(e) => {
         e.preventDefault()
         setDrag(false)
+        if (tab !== 'convert') return
         openFiles([...e.dataTransfer.files])
       }}
     >
       <header>
         <h1>🧱 Figura 블록 아바타 메이커</h1>
-        <span className="sub">Tripo3D 3D 모델 → 마크 블록 스타일 Figura 아바타</span>
+        <span className="sub">캐릭터 그림 → Tripo3D 3D 모델 → 마크 블록 스타일 Figura 아바타</span>
+        <nav className="tabs">
+          <button className={tab === 'tripo' ? 'on' : ''} onClick={() => setTab('tripo')} data-testid="tab-tripo">① Tripo 준비</button>
+          <button className={tab === 'convert' ? 'on' : ''} onClick={() => setTab('convert')} data-testid="tab-convert">② 블록 변환</button>
+        </nav>
       </header>
-      <main>
+      {tab === 'tripo' && (
+        <div className="guidewrap">
+          <TripoGuide
+            onGoConvert={() => {
+              setTab('convert')
+              setTimeout(() => fileRef.current?.click(), 50)
+            }}
+          />
+        </div>
+      )}
+      <main style={tab === 'tripo' ? { display: 'none' } : undefined}>
         <aside className="panel">
           <section className="card">
             <h2>① 모델 불러오기</h2>
@@ -396,7 +416,7 @@ export default function App() {
           )}
 
           <details className="card howto">
-            <summary>Tripo3D에서 모델 받는 법</summary>
+            <summary>Tripo3D에서 모델 받는 법 (자세한 건 위 ① Tripo 준비 탭)</summary>
             <ol>
               <li>tripo3d.ai에서 캐릭터 생성 (프롬프트에 <b>"full body, standing, A-pose, arms slightly away from body, legs apart"</b> 넣으면 부위 나누기가 잘 돼요)</li>
               <li>완성된 모델 → <b>Download / Export</b> → 형식 <b>GLB</b>, 텍스처 포함</li>

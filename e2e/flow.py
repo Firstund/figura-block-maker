@@ -10,7 +10,7 @@ with sync_playwright() as p:
     logs = []
     pg.on('console', lambda m: logs.append(f'{m.type}: {m.text}'))
     pg.on('pageerror', lambda e: logs.append(f'PAGEERROR: {e}'))
-    pg.goto(URL)
+    pg.goto(URL + '#convert')
     pg.wait_for_timeout(1000)
     pg.screenshot(path=f'{OUT}/01_start.png')
     pg.get_by_text('샘플로 해보기').click()
