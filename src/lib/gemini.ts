@@ -1,5 +1,6 @@
 // (선택) Gemini로 일러스트 보고 캐릭터 정보 자동 채우기 — 키는 이 브라우저 localStorage 에만 저장
 import type { CharInfo } from './prompt'
+import { DEFAULT_GEMINI_MODEL, GeminiHttpError, geminiGenerate, migrateGeminiModel } from './geminiApi'
 
 const KEY = 'figura-block-maker-settings'
 export interface AISettings {
@@ -9,9 +10,9 @@ export interface AISettings {
 export function loadSettings(): AISettings {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? '{}')
-    return { geminiKey: s.geminiKey ?? '', geminiModel: s.geminiModel || 'gemini-2.5-flash' }
+    return { geminiKey: s.geminiKey ?? '', geminiModel: migrateGeminiModel(s.geminiModel) }
   } catch {
-    return { geminiKey: '', geminiModel: 'gemini-2.5-flash' }
+    return { geminiKey: '', geminiModel: DEFAULT_GEMINI_MODEL }
   }
 }
 export function saveSettings(s: AISettings) {
@@ -28,26 +29,29 @@ Return ONLY JSON with English comma-separated tag strings:
  "styles": ["anime style" ...], "notes_ko": "Korean: 1-3 short tips about things that may be hard to model (thin parts, floating parts, asymmetric details)"}
 Keep each field short (max ~12 tags). Do not describe the pose or background.`
 
-export async function describeIllustration(dataUrl: string, s: AISettings): Promise<Partial<CharInfo> & { notes_ko?: string }> {
+export async function describeIllustration(
+  dataUrl: string,
+  s: AISettings,
+  onModelChange?: (model: string) => void,
+): Promise<Partial<CharInfo> & { notes_ko?: string }> {
   if (!s.geminiKey) throw new Error('Gemini API 키를 먼저 넣어 주세요.')
   const [head, data] = dataUrl.split(',')
   const mime = head.match(/data:(.*?);/)?.[1] ?? 'image/jpeg'
   const body = {
     system_instruction: { parts: [{ text: SYSTEM }] },
     contents: [{ role: 'user', parts: [{ text: 'Describe this character.' }, { inline_data: { mime_type: mime, data } }] }],
-    generationConfig: { temperature: 0.3, responseMimeType: 'application/json' },
   }
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(s.geminiModel)}:generateContent`
-  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': s.geminiKey }, body: JSON.stringify(body) })
-  const j = await r.json().catch(() => ({}))
-  if (!r.ok) {
-    const msg = j?.error?.message ?? r.statusText
-    if (r.status === 429) throw new Error('Gemini 무료 사용량을 다 썼어요. 잠시 뒤 다시 해 보세요.')
-    if (r.status === 400 && /API key/i.test(msg)) throw new Error('Gemini API 키가 올바르지 않아요.')
-    throw new Error(`Gemini 오류 (${r.status}): ${msg}`)
+  try {
+    const { text } = await geminiGenerate({ key: s.geminiKey, model: s.geminiModel, body, json: true, temperature: 0.3, onModelChange })
+    return parseDescription(text)
+  } catch (e) {
+    if (e instanceof GeminiHttpError) {
+      if (e.status === 429) throw new Error('Gemini 무료 사용량을 다 썼어요. 잠시 뒤 다시 해 보세요.')
+      if ((e.status === 400 || e.status === 403) && /API key/i.test(e.message)) throw new Error('Gemini API 키가 올바르지 않아요.')
+      throw new Error(`Gemini 오류 (${e.status}): ${e.message}`)
+    }
+    throw e
   }
-  const text = (j?.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('')
-  return parseDescription(text)
 }
 
 export function parseDescription(text: string): Partial<CharInfo> & { notes_ko?: string } {

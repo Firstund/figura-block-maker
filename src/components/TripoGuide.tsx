@@ -4,6 +4,7 @@ import { analyze, cleanImage, scaleConsistency, type Analysis, type RGBAImage, t
 import { canvasToBlob, downscale, fileToRGBA, rgbaToCanvas, rgbaToDataUrl } from '../lib/browserimg'
 import { BODY_CHIPS, buildImageGenInstruction, buildPrompt, EMPTY_CHAR, KIND_CHIPS, STYLE_CHIPS, type CharInfo } from '../lib/prompt'
 import { describeIllustration, loadSettings, saveSettings, type AISettings } from '../lib/gemini'
+import { GEMINI_MODEL_CHOICES } from '../lib/geminiApi'
 
 interface Slot {
   name: string
@@ -162,10 +163,14 @@ export function TripoGuide({ onGoConvert }: { onGoConvert: () => void }) {
     if (!src) return setAiMsg('원본 일러스트(또는 정면)를 먼저 넣어 주세요.')
     setAiMsg('Gemini가 그림을 보는 중…')
     try {
-      const d = await describeIllustration(rgbaToDataUrl(downscale(src.img, 768)), ai)
+      let switched = ''
+      const d = await describeIllustration(rgbaToDataUrl(downscale(src.img, 768)), ai, (m) => {
+        switched = m
+        setAi((cur) => ({ ...cur, geminiModel: m }))
+      })
       const { notes_ko, ...rest } = d
       setInfo((i) => ({ ...i, ...Object.fromEntries(Object.entries(rest).filter(([, v]) => v && (Array.isArray(v) ? v.length : true))) }))
-      setAiMsg(notes_ko ? '✅ 채웠어요. 팁: ' + notes_ko : '✅ 채웠어요. 틀린 곳은 고쳐 주세요.')
+      setAiMsg((switched ? `(모델을 ${switched}(으)로 자동 변경했어요) ` : '') + (notes_ko ? '✅ 채웠어요. 팁: ' + notes_ko : '✅ 채웠어요. 틀린 곳은 고쳐 주세요.'))
     } catch (e) {
       setAiMsg('⛔ ' + String((e as Error).message ?? e))
     }
@@ -380,6 +385,15 @@ export function TripoGuide({ onGoConvert }: { onGoConvert: () => void }) {
           <label>
             Gemini API 키 (선택 — 있으면 그림 보고 자동으로 채워요)
             <input type="password" value={ai.geminiKey} placeholder="AIza…  (이 브라우저에만 저장)" onChange={(e) => setAi({ ...ai, geminiKey: e.target.value })} />
+          </label>
+          <label>
+            모델
+            <input data-testid="gemini-model" list="gemini-models" value={ai.geminiModel} onChange={(e) => setAi({ ...ai, geminiModel: e.target.value.trim() })} />
+            <datalist id="gemini-models">
+              {GEMINI_MODEL_CHOICES.map((m) => (
+                <option key={m.id} value={m.id}>{m.label}</option>
+              ))}
+            </datalist>
           </label>
           <button onClick={runGemini} disabled={!ai.geminiKey || !(slots.illust || slots.front)}>🤖 Gemini로 자동 채우기</button>
           {aiMsg && <p className="hint">{aiMsg}</p>}
